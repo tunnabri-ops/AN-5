@@ -1,0 +1,4 @@
+{"event":"$pageview","distinct_id":"user-1","properties":{"$pathname":"/"}}
+{"event":"signup_completed","distinct_id":"user-1","properties":{"plan":"free"}}
+{"event":"$pageview","distinct_id":"user-2","properties":{"$pathname":"/pricing"}}
+{"event":"purchase","distinct_id":"user-1","properties":{"amount":19}}
