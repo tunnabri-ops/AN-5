@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AN-5 Analytics</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --card:#1a1e27; --text:#e8eaf0; --muted:#9aa3b2; --accent:#4f8cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-bottom:12px; }
+  .card { background:var(--card); border-radius:12px; padding:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  .big { font-size:30px; font-weight:700; }
+  .bar-row { display:grid; grid-template-columns: 150px 1fr 60px; gap:10px; align-items:center; margin:6px 0; }
+  .bar { height:14px; background:#2a3040; border-radius:7px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--accent); }
+  table { width:100%; border-collapse:collapse; } td,th { text-align:left; padding:5px 6px; border-bottom:1px solid #2a3040; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 14px; cursor:pointer; font:inherit; }
+  input { background:#12151d; color:var(--text); border:1px solid #2a3040; border-radius:8px; padding:8px 10px; font:inherit; width:min(420px,100%); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  code { background:#12151d; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AN-5 Analytics</h1>
+  <p class="sub">Self-hosted product analytics in one program. Send events to <code>POST /capture/</code>.</p>
+  <div class="grid" id="stats"></div>
+  <div class="grid">
+    <section class="card"><h2>Events per day</h2><div id="series"></div></section>
+    <section class="card"><h2>Top events</h2><div id="topEvents"></div></section>
+    <section class="card"><h2>Top pages</h2><div id="topPages"></div></section>
+  </div>
+  <section class="card" style="margin-bottom:12px">
+    <h2>Funnel</h2>
+    <div class="row">
+      <input id="steps" value="$pageview,signup_started,signup_completed,purchase">
+      <button id="runFunnel">Run funnel</button>
+    </div>
+    <div id="funnel" style="margin-top:12px"></div>
+  </section>
+  <section class="card">
+    <h2>Recent events</h2>
+    <div id="recent"></div>
+    <p class="row" style="margin-top:14px"><button id="demo">Load sample data</button>
+    <button id="refresh">Refresh</button></p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function get(path) { const r = await fetch(path); return r.json(); }
+function bars(el, rows, label, value) {
+  const max = Math.max(1, ...rows.map(value));
+  el.innerHTML = rows.length ? rows.map((r) =>
+    `<div class="bar-row"><span>${esc(label(r))}</span><span class="bar"><i style="width:${100*value(r)/max}%"></i></span><span>${value(r)}</span></div>`).join('')
+    : '<p>No data yet — send an event or load sample data.</p>';
+}
+async function load() {
+  const [s, series, pages, recent] = await Promise.all([
+    get('/api/summary'), get('/api/timeseries'), get('/api/top?property=$pathname'), get('/api/events?limit=15')]);
+  $('stats').innerHTML = [
+    ['Total events', s.totalEvents], ['Unique users', s.uniqueUsers],
+    ['Event types', s.eventTypes], ['Sessions', s.sessions.sessions],
+  ].map(([k, v]) => `<section class="card"><h2>${k}</h2><div class="big">${v}</div></section>`).join('');
+  bars($('series'), series.slice(-14), (r) => r.start.slice(0, 10), (r) => r.count);
+  bars($('topEvents'), s.topEvents.slice(0, 8), (r) => r.event, (r) => r.count);
+  bars($('topPages'), pages, (r) => r.value, (r) => r.count);
+  $('recent').innerHTML = recent.length
+    ? '<table><tr><th>Time</th><th>Event</th><th>User</th></tr>' +
+      recent.map((e) => `<tr><td>${esc(e.timestamp)}</td><td>${esc(e.event)}</td><td>${esc(e.distinct_id)}</td></tr>`).join('') + '</table>'
+    : '<p>No events yet.</p>';
+  runFunnel();
+}
+async function runFunnel() {
+  const steps = encodeURIComponent($('steps').value);
+  const rows = await get('/api/funnel?steps=' + steps);
+  if (!Array.isArray(rows)) { $('funnel').textContent = rows.error || 'Error'; return; }
+  bars($('funnel'), rows, (r) => `${r.event} (${r.conversionFromStart}%)`, (r) => r.users);
+}
+$('runFunnel').onclick = runFunnel;
+$('refresh').onclick = load;
+$('demo').onclick = async () => { await fetch('/api/demo', { method: 'POST' }); load(); };
+load();
+</script>
+</body>
+</html>
